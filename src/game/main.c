@@ -1027,9 +1027,16 @@ static double vehicle_lod_scale(void)
 #define SCENERY_FAR_SCALE 4.0
 static double scenery_lod_scale(void)
 {
+#if defined(__ORBIS__) || defined(PS4)
+    extern volatile int g_ps4_dbg_lod;
+    if (g_ps4_dbg_lod == 1) return 0.6;
+    if (g_ps4_dbg_lod == 2) return 0.4;
+    return 1.0;
+#else
     const char *v = recomp_env(RENV_GFX_SCENERY_DETAIL);
 
     return (v && !strcmp(v, "far")) ? SCENERY_FAR_SCALE : 1.0;
+#endif
 }
 
 /* display.rival_marker (RECOMP_GFX_RIVAL_MARKER, BO-241): where the marker
@@ -3593,12 +3600,13 @@ int main(int argc, char **argv)
 #else
     setenv("RECOMP_PB_BACKEND", "gles2", 0);
 #endif
-    setenv("RECOMP_RENDER_SCALE", "1.5", 0);
+    setenv("RECOMP_RENDER_SCALE", "3", 0);
     setenv("RECOMP_WIDESCREEN", "1", 0);
+    setenv("RECOMP_DISPLAY_WIDESCREEN", "1", 0);
     setenv("RECOMP_GFX_HUD_FIX", "1", 0);
     setenv("RECOMP_GFX_VEHICLE_DETAIL", "original", 0);
-    setenv("RECOMP_GFX_SCENERY_DETAIL", "original", 0);
-    setenv("RECOMP_GFX_MOTION_BLUR", "0", 0);
+    setenv("RECOMP_GFX_SCENERY_DETAIL", "far", 0);
+    setenv("RECOMP_GFX_MOTION_BLUR", "1", 0);
     setenv("RECOMP_PRESENT_OVERSCAN", "crop", 0);
     setenv("RECOMP_PRESENT_PACING", "sleep", 0);
     setenv("RECOMP_PRESENT_SPIN_LEAD", "0", 0);
