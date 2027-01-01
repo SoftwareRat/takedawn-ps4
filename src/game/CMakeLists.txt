@@ -17,7 +17,10 @@ file(GLOB RECOMP_GEN_SOURCES CONFIGURE_DEPENDS
 # The PAL builds' wrapped functions are named by their own addresses
 # (recomp_manual_pal.c, recomp_manual_pal_ensv.c; recomp_manual.c has the
 # NTSC-U ones).
-if(BO3_REGION STREQUAL "PAL")
+option(BO3_PS4_STUB_XBE "PS4: build with stub XBE entry point when recomp/gen is absent" OFF)
+if(PS4 AND BO3_PS4_STUB_XBE)
+    set(RECOMP_GEN_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/recomp/recomp_ps4_stub.c")
+elseif(BO3_REGION STREQUAL "PAL")
     list(APPEND RECOMP_GEN_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/recomp/recomp_manual_pal.c")
 elseif(BO3_REGION STREQUAL "PAL-ENSV")
     list(APPEND RECOMP_GEN_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/recomp/recomp_manual_pal_ensv.c")
@@ -108,7 +111,6 @@ add_executable(burnout3
     scoreboard.c
     unlockall.c
     glyphs.c
-    shaderbuild.c
     upscale.c
     upscale_art.c
     soundtrack.c
@@ -123,6 +125,9 @@ add_executable(burnout3
     recomp/recomp_manual.c
     ${RECOMP_GEN_SOURCES}
 )
+if(NOT PS4)
+    target_sources(burnout3 PRIVATE shaderbuild.c)
+endif()
 endif()
 
 # Optional mod folders (TAKEDAWN_MODS, docs/mod-folders.md): the Win32 file
@@ -327,6 +332,30 @@ else()
     target_link_libraries(burnout3 PRIVATE xboxrecomp)
 endif()
 
+if(PS4)
+    target_sources(burnout3 PRIVATE ps4_kit_init.cpp d3d8_hle.c)
+    set_source_files_properties(ps4_kit_init.cpp PROPERTIES
+        COMPILE_OPTIONS "-std=gnu++20")
+    # Force-include ps4_compat.h for C sources (burnout3 + xboxrecomp) so
+    # getenv/setenv and FIONREAD are always consistent without touching ps4-kit C++.
+    target_compile_options(burnout3 PRIVATE
+        "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${XBOXRECOMP_DIR}/src/platform/ps4_compat.h>")
+    ps4_kit_link_mesa(burnout3)
+    ps4_kit_app(burnout3)
+    target_link_options(burnout3 PRIVATE --undefined=getaddrinfo)
+    target_link_libraries(burnout3 PRIVATE
+        -lkernel_sys
+        -lScePad
+        -lSceUserService
+        -lSceSysmodule
+        -lSceAudioOut
+        -lSceVideoOut
+        -lSceSystemService)
+    # PS4: avoid TLSGD relaxation bloat (movq %fs:0,%rax + leaq per register)
+    # across all recompiled chunks on btver2's 32 KB L1 I-cache.
+    target_compile_options(burnout3 PRIVATE -ftls-model=local-exec)
+endif()
+
 target_include_directories(burnout3 PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/recomp
@@ -375,7 +404,7 @@ else()
     # switch nothing reads it. GCC and Windows have no such section.
     set(_bo3_guest_section
         "${XBOXRECOMP_DIR}/templates/runtime/recomp_guest_section.h")
-    if(NOT WIN32 AND CMAKE_C_COMPILER_ID MATCHES "Clang"
+    if(NOT WIN32 AND NOT PS4 AND CMAKE_C_COMPILER_ID MATCHES "Clang"
        AND EXISTS "${_bo3_guest_section}")
         set_property(SOURCE ${RECOMP_GEN_SOURCES} APPEND PROPERTY
             COMPILE_OPTIONS "-include" "${_bo3_guest_section}")

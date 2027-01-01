@@ -8,7 +8,7 @@
 
 #if defined(_WIN32)
 #  include <windows.h>
-#else
+#elif !defined(__ORBIS__) && !defined(PS4)
 #  include <SDL.h>
 #endif
 
@@ -44,6 +44,8 @@ static void box(const char *title, const char *text)
         MessageBoxW(NULL, wt, wc, MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
     else
         MessageBoxA(NULL, text, title, MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+#elif defined(__ORBIS__) || defined(PS4)
+    fprintf(stderr, "[FATAL] %s: %s\n", title ? title : "", text ? text : "");
 #else
     /* Works before SDL_Init and from the guest's thread (SDL hands the
      * Cocoa one to the main thread). */

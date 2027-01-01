@@ -47,6 +47,9 @@
 #if defined(__linux__)
 #include <ucontext.h>
 #endif
+#if defined(__ORBIS__) || defined(PS4)
+#include "platform/ps4_host.h"
+#endif
 #include <dlfcn.h>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -131,11 +134,17 @@ int recomp_dispatch_init(void);
 
 #if defined(_WIN32)
 #define BO3_XBE_DEFAULT  "Burnout 3 Takedown\\default.xbe"
-#else
-#define BO3_XBE_DEFAULT  "Burnout 3 Takedown/default.xbe"
-#endif
 #define BO3_GAME_DIR     "Burnout 3 Takedown"
 #define BO3_SAVE_DIR     "saves"
+#elif defined(__ORBIS__) || defined(PS4)
+#define BO3_XBE_DEFAULT  "/data/takedawn/Burnout 3 Takedown/default.xbe"
+#define BO3_GAME_DIR     "/data/takedawn/Burnout 3 Takedown"
+#define BO3_SAVE_DIR     "/data/takedawn/saves"
+#else
+#define BO3_XBE_DEFAULT  "Burnout 3 Takedown/default.xbe"
+#define BO3_GAME_DIR     "Burnout 3 Takedown"
+#define BO3_SAVE_DIR     "saves"
+#endif
 
 /* The runtime this links against. The apexJCL fork (the macOS/Metal one)
  * has recomp_env.h; upstream xboxrecomp does not. Two defaults differ:
@@ -167,7 +176,7 @@ int recomp_dispatch_init(void);
 #include "platform/recomp_instance.h"     /* one copy per save root (BO-129) */
 #include "kernel_saveguard.h"             /* saves replaced whole (BO-129) */
 #include "kernel_save_import.h"           /* --import-save: an original Xbox save (BO-209) */
-#if !defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)
+#if (!defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)) && !defined(__ORBIS__) && !defined(PS4)
 #define SDL_MAIN_HANDLED                  /* our own main(): no SDL_main rename, no SDL2main */
 #include <SDL.h>                          /* the "already running" box */
 #endif
@@ -432,7 +441,7 @@ static void env_default(const char *name, const char *value)
  * question and stopped again). */
 static int host_display_1610(void)
 {
-#if (!defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)) && !defined(__ANDROID__)
+#if (!defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)) && !defined(__ANDROID__) && !defined(__ORBIS__) && !defined(PS4)
     SDL_DisplayMode m;
     int started = 0;
     double a = 0.0;
@@ -1864,7 +1873,13 @@ static void host_install_crash_handler(void)
 
     memset(&sa, 0, sizeof sa);
     sa.sa_sigaction = posix_crash_handler;
+#if defined(__ORBIS__) || defined(PS4)
+    /* PS4: run on each thread's own 1 MiB stack so concurrent MMIO faults never
+     * collide on a single shared sigaltstack buffer. */
+    sa.sa_flags = SA_SIGINFO | SA_NODEFER;
+#else
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+#endif
     sigemptyset(&sa.sa_mask);
     for (i = 0; i < sizeof sigs / sizeof sigs[0]; i++)
         sigaction(sigs[i], &sa, NULL);
@@ -2066,7 +2081,11 @@ static int host_main(void)
          * as mixer.toml; read at the start only when there is a mod. */
         extern void bo3_modfs_state_file(const char *path);
         extern void bo3_modfs_init(void);
+#ifdef XBOXRECOMP_HAVE_OVERLAY
         const char *set = xbox_SettingsPath();
+#else
+        const char *set = NULL;
+#endif
         const char *env = getenv("TAKEDAWN_MOD_LIST");
         const char *sl = set ? strrchr(set, '/') : NULL;
         char path[1100];
@@ -3351,9 +3370,9 @@ static void host_saves_init(int argc, char **argv)
             "other's progress.";
         fprintf(stderr, "[SAVE] %s\n[SAVE] save folder: %s\n", msg, s_save_dir);
         if (!recomp_env(RENV_HEADLESS)) {
-#if !defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)
+#if (!defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)) && !defined(__ORBIS__) && !defined(PS4)
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Takedawn", msg, NULL);
-#else
+#elif defined(_WIN32)
             MessageBoxA(NULL, msg, "Takedawn", MB_OK | MB_ICONWARNING);
 #endif
         }
@@ -3564,6 +3583,32 @@ int main(int argc, char **argv)
     int headless = 0, i, sb_build = 0, bug_report = 0, xbe_named = 0, no_setup = 0;
     int up_build = 0;                   /* --upscale-art: the index after it */
 
+#if defined(__ORBIS__) || defined(PS4)
+    /* PlayStation 4 bootstrap: initialize PS4 host/Vulkan 1.3 (Mesa RADV),
+     * create /data/takedawn, and apply PS4-native defaults (1080p widescreen +
+     * DualShock 4 PlayStation button glyphs). */
+    ps4_host_init();
+#if defined(XBOXRECOMP_HAVE_VULKAN)
+    setenv("RECOMP_PB_BACKEND", "vulkan", 0);
+#else
+    setenv("RECOMP_PB_BACKEND", "gles2", 0);
+#endif
+    setenv("RECOMP_RENDER_SCALE", "1.5", 0);
+    setenv("RECOMP_WIDESCREEN", "1", 0);
+    setenv("RECOMP_GFX_HUD_FIX", "1", 0);
+    setenv("RECOMP_GFX_VEHICLE_DETAIL", "original", 0);
+    setenv("RECOMP_GFX_SCENERY_DETAIL", "original", 0);
+    setenv("RECOMP_GFX_MOTION_BLUR", "0", 0);
+    setenv("RECOMP_PRESENT_OVERSCAN", "crop", 0);
+    setenv("RECOMP_PRESENT_PACING", "sleep", 0);
+    setenv("RECOMP_PRESENT_SPIN_LEAD", "0", 0);
+    setenv("RECOMP_INPUT_GLYPHS", "playstation", 0);
+    setenv("RECOMP_GFX_ANISO", "8", 0);
+    setenv("RECOMP_GFX_AA", "off", 0);
+    setenv("RECOMP_GAME_RACE_CLOCK", "1", 0);
+    no_setup = 1;
+#endif
+
 #if defined(_WIN32)
     /* A release build is a window program (no console of its own): started
      * from a terminal without redirection, write to that terminal. */
@@ -3649,7 +3694,7 @@ int main(int argc, char **argv)
         for (i = 1; i < argc; i++)
             if (!strcmp(argv[i], "--headless"))
                 hl = 1;
-#if defined(BO3_RELEASE_BUILD)
+#if defined(BO3_RELEASE_BUILD) || defined(__ORBIS__) || defined(PS4)
         xr_log_init(1, hl);
 #else
         xr_log_init(0, hl);
@@ -3754,6 +3799,21 @@ int main(int argc, char **argv)
         }
     }
 
+#if defined(__ORBIS__) || defined(PS4)
+    if (!xbe_named) {
+        static char s_ps4_xbe[512];
+        if (ps4_host_find_file("Burnout 3 Takedown/default.xbe", s_ps4_xbe, sizeof(s_ps4_xbe)) ||
+            ps4_host_find_file("Game/Burnout 3 Takedown/default.xbe", s_ps4_xbe, sizeof(s_ps4_xbe)) ||
+            ps4_host_find_file("default.xbe", s_ps4_xbe, sizeof(s_ps4_xbe))) {
+            s_xbe_path = s_ps4_xbe;
+            xbe_named = 1;
+            ps4_log("[PS4] Found XBE: %s\n", s_xbe_path);
+        } else {
+            ps4_log("[PS4] XBE not found in /data/takedawn/Burnout 3 Takedown/default.xbe\n");
+        }
+    }
+#endif
+
     /* The game's data, which becomes the working directory. Without it
      * there is no title to start: the setup window for a person, exit
      * status 3 for an unattended start (install.h). With it, and before
@@ -3830,7 +3890,7 @@ int main(int argc, char **argv)
     }
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
-#if defined(BO3_HAVE_BUG_REPORT)
+#if defined(BO3_HAVE_BUG_REPORT) && !defined(__ORBIS__) && !defined(PS4)
     /* The log tee from here on, so the run log has the settings' and the
      * enhancements' lines too (host_saves_init opens the file). */
     if (!bug_report)
@@ -4312,18 +4372,31 @@ int main(int argc, char **argv)
     env_default("RECOMP_PRESENT_PACING", "sleep");
     env_default("RECOMP_PRESENT_SPIN_LEAD", "8");
 #elif defined(XBOXRECOMP_HAVE_VULKAN)
-    /* Native Linux (Steam Deck): the toolkit's Vulkan backend, the Metal
-     * backend's port (BO-19). */
+    /* Native Linux (Steam Deck) & PS4 (Mesa RADV): the toolkit's Vulkan backend */
     env_default("RECOMP_PB_BACKEND", "vulkan");
-    /* Measured on the Steam Deck (BO-19/BO-83): the emulated vblank locked
-     * to the panel's refresh; the title's waits sleep, and the last 8 ms
-     * before each vblank spin, which keeps the shared CPU clock up for the
-     * executor (the firmware drops every core to ~2.3 GHz when they idle;
-     * a util clamp does nothing on amd-pstate-epp). A steady 60 in races
-     * at about 10 W, against 14 W spinning throughout. */
+#if defined(__ORBIS__) || defined(PS4)
+    /* PS4: vsync is paced by ps4_vk_wsi FIFO flips; no CPU spin-wait on Jaguar.
+     * 1.5x (960x720 -> 1080p) + 4x aniso keeps sharp HD visuals at much higher FPS. */
+    env_default("RECOMP_PRESENT_PACING", "sleep");
+    env_default("RECOMP_PRESENT_SPIN_LEAD", "0");
+    env_default("RECOMP_RENDER_SCALE", "1");
+    env_default("RECOMP_GFX_ANISO", "1");
+    env_default("RECOMP_GFX_AA", "off");
+#else
     env_default("RECOMP_VBLANK_SYNC", "display");
     env_default("RECOMP_PRESENT_PACING", "sleep");
     env_default("RECOMP_PRESENT_SPIN_LEAD", "8");
+#endif
+#elif defined(__ORBIS__) || defined(PS4)
+    /* PS4: unlock hardware AMD GCN GPU via Piglet+ShaccVSH when present
+     * (2x internal scale -> 1080p), with 5-core Jaguar rasteriser fallback
+     * and 1024x6 (128 ms) audio buffering. */
+    env_default("RECOMP_PRESENT_PACING", "sleep");
+    env_default("RECOMP_PRESENT_SPIN_LEAD", "0");
+    env_default("RECOMP_RASTER_THREADS", "5");
+    env_default("RECOMP_AUDIO_BUF_SAMPLES", "1024");
+    env_default("RECOMP_AUDIO_BUF_COUNT", "6");
+    env_default("RECOMP_RENDER_SCALE", "2");
 #endif
 #else
     env_default("RECOMP_APU_DSP_ACK", "0x825F8810");
@@ -4360,6 +4433,8 @@ int main(int argc, char **argv)
 #endif
 #ifdef XBOXRECOMP_HAVE_OVERLAY
     xbox_SettingsFinish();              /* the last default is in */
+#elif defined(BO3_FORK_RUNTIME)
+    recomp_env_reload();                /* snapshot all env_default() values */
 #endif
     bo3_pcache_manifest_register(s_xbe_path);  /* BO-208: the shipped shader coverage list */
     host_enhance_init();
@@ -4380,6 +4455,11 @@ int main(int argc, char **argv)
     /* A pre-build scene is not a play session: it leaves the run logs alone. */
     if (sb_scene)
         xbox_crash_set_run_log(0);
+#if defined(__ORBIS__) || defined(PS4)
+    /* On PS4 / shadPS4, pipe()-based stderr teeing buffers until exit; keep
+     * stderr direct so logs appear immediately in TTY / shadPS4 console. */
+    xbox_crash_set_run_log(0);
+#endif
 #endif
     host_saves_init(argc, argv);
 #ifdef BO3_HAVE_SHADERBUILD

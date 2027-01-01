@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.20)
 project(burnout3_recomp C)
 
+if(PS4)
+    enable_language(CXX ASM)
+    set(PS4_KIT_DIR "/Users/softwarerat/.gemini/antigravity/scratch/ps4-kit" CACHE PATH "Path to ps4-kit")
+    set(PS4_KIT_NETFS OFF CACHE BOOL "Disable SMB/NFS netfs" FORCE)
+    include("${PS4_KIT_DIR}/ps4-kit.cmake")
+endif()
+
 # Burnout 3: Takedown (Xbox, 2004) - Static Recompilation
 #
 # Built on the shared xboxrecomp runtime, the same way hl2 is. The in-tree
@@ -83,7 +90,7 @@ set(XBOXRECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../xboxrecomp" CACHE PATH "Path 
 # Off Windows the kernel links OpenSSL::Crypto but finds it in its own
 # subdirectory, where the imported target is invisible to the executable;
 # finding it here first puts it in scope for both (as blinx2-recomp does).
-if(NOT WIN32 AND NOT ANDROID)
+if(NOT WIN32 AND NOT ANDROID AND NOT PS4)
     find_package(OpenSSL REQUIRED)
 endif()
 
@@ -106,7 +113,7 @@ endif()
 # languages are enabled here for the executable's link too. -DBO3_OVERLAY=OFF
 # builds without it. On Windows it rides on the Vulkan presenter.
 option(BO3_OVERLAY "Build the toolkit's in-game settings overlay" ON)
-if((NOT WIN32 OR BO3_WIN_VULKAN) AND EXISTS "${XBOXRECOMP_DIR}/src/overlay/overlay.h")
+if((NOT WIN32 OR BO3_WIN_VULKAN) AND NOT PS4 AND EXISTS "${XBOXRECOMP_DIR}/src/overlay/overlay.h")
     set(XBOXRECOMP_OVERLAY ${BO3_OVERLAY} CACHE BOOL
         "Build the in-game settings overlay (Dear ImGui)" FORCE)
     if(BO3_OVERLAY)
@@ -132,7 +139,7 @@ add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
 add_subdirectory(src/game)
 
 # The PS2 driving layout's unit test (src/game/controls.h, BO-106).
-if(NOT ANDROID)
+if(NOT ANDROID AND NOT PS4)
     add_subdirectory(tests/controls)
     # Which sound goes to which mixer bus (src/game/mixer.c, BO-114).
     add_subdirectory(tests/mixer)

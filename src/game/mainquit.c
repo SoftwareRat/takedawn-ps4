@@ -18,7 +18,7 @@
 #include "onlinedesc.h"
 #include "headfont.h"
 
-#if !defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)
+#if (!defined(_WIN32) || defined(XBOXRECOMP_WIN_VULKAN)) && !defined(__ORBIS__) && !defined(PS4)
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #define MQ_HAVE_SDL 1

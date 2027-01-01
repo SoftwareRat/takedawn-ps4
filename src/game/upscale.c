@@ -490,6 +490,11 @@ int bo3_upscale_offer(char *quality, size_t qn, char *why, size_t wn)
     snprintf(quality, qn, "fast");
     snprintf(why, wn, "integrated graphics");
     return 1;
+#elif defined(__ORBIS__) || defined(PS4)
+    (void)what;
+    snprintf(quality, qn, "fast");
+    snprintf(why, wn, "PlayStation 4");
+    return 1;
 #else
     if (recomp_host_is_steam_deck()) {
         snprintf(quality, qn, "fast");
