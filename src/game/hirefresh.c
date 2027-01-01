@@ -522,6 +522,51 @@ static void diag_swap(void);
 static void dbg_swap(void);
 static int s_dbg_car_drawn;
 
+#if defined(__ORBIS__) || defined(PS4)
+volatile uint32_t g_ps4_swap_count;
+uint64_t g_ps4_prof_359040_cyc;
+uint32_t g_ps4_prof_359040_n;
+uint64_t g_ps4_prof_34fd80_cyc;
+uint32_t g_ps4_prof_34fd80_n;
+uint64_t g_ps4_prof_351bd0_cyc;
+uint32_t g_ps4_prof_351bd0_n;
+static void ps4_c0_prof_tick(void)
+{
+    extern uint64_t xbox_HostNowNs(void);
+    extern void ps4_log(const char *fmt, ...);
+    static uint64_t t0_ns, t0_cyc;
+    static uint32_t n;
+    if (!t0_ns) {
+        t0_ns = xbox_HostNowNs();
+        t0_cyc = __builtin_readcyclecounter();
+        g_ps4_prof_359040_cyc = 0; g_ps4_prof_359040_n = 0;
+        g_ps4_prof_34fd80_cyc = 0; g_ps4_prof_34fd80_n = 0;
+        g_ps4_prof_351bd0_cyc = 0; g_ps4_prof_351bd0_n = 0;
+        return;
+    }
+    if (++n < 120)
+        return;
+    uint64_t now_ns = xbox_HostNowNs();
+    uint64_t now_cyc = __builtin_readcyclecounter();
+    double dt_ms = (double)(now_ns - t0_ns) / 1e6;
+    double cyc_per_ms = (dt_ms > 0.0) ? ((double)(now_cyc - t0_cyc) / dt_ms) : 1.0;
+    uint64_t c1 = g_ps4_prof_359040_cyc; uint32_t n1 = g_ps4_prof_359040_n;
+    uint64_t c2 = g_ps4_prof_34fd80_cyc; uint32_t n2 = g_ps4_prof_34fd80_n;
+    uint64_t c3 = g_ps4_prof_351bd0_cyc; uint32_t n3 = g_ps4_prof_351bd0_n;
+    double ms1 = (cyc_per_ms > 0.0) ? (c1 / cyc_per_ms / n) : 0.0;
+    double ms2 = (cyc_per_ms > 0.0) ? (c2 / cyc_per_ms / n) : 0.0;
+    double ms3 = (cyc_per_ms > 0.0) ? (c3 / cyc_per_ms / n) : 0.0;
+    ps4_log("[PS4-C0] #%-5u frame=%.2fms 359040=%.2fms(%.0f/f) 34fd80=%.2fms(%.0f/f) 351bd0=%.2fms(%.1f/f)\n",
+            g_ps4_swap_count, dt_ms / n,
+            ms1, (double)n1 / n,
+            ms2, (double)n2 / n,
+            ms3, (double)n3 / n);
+    t0_ns = now_ns; t0_cyc = now_cyc; n = 0;
+    g_ps4_prof_359040_cyc = 0; g_ps4_prof_359040_n = 0;
+    g_ps4_prof_34fd80_cyc = 0; g_ps4_prof_34fd80_n = 0;
+    g_ps4_prof_351bd0_cyc = 0; g_ps4_prof_351bd0_n = 0;
+}
+#endif
 void bo3_swap(bo3_hirefresh_fn title_fn)
 {
     s_swaps++;
@@ -534,6 +579,10 @@ void bo3_swap(bo3_hirefresh_fn title_fn)
     if (s_active)
         restore_blends();
     title_fn();
+#if defined(__ORBIS__) || defined(PS4)
+    g_ps4_swap_count++;
+    ps4_c0_prof_tick();
+#endif
 }
 
 /* debug (CAMREL): at each Update, before any step, after the blends are put

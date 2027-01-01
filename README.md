@@ -35,6 +35,49 @@
 > data from there. Please do not ask for game files or disc images,
 > and do not share them. See the full [legal notice](#legal-notice).
 
+## PS4 Port (Orbis OS / Mesa RADV Vulkan 1.3)
+
+This fork adds a native PlayStation 4 (GoldHEN / Orbis OS) port of *Takedawn* built with `xboxrecomp` (`a15c4f9`) and `ps4-kit` (Mesa 26.0.8 RADV Vulkan 1.3 + native `libSceAudioOut`).
+
+### Current Status (`xboxrecomp` @ `a15c4f9`)
+- **Video:** True 1080p (`1920x1440` → `1920x1080`) 16:9 widescreen, working radial boost motion blur (4-tap bilinear), `alphaToCoverageEnable` + `noatocdithering` cutouts.
+- **Performance (real PS4 hardware):**
+  - Core 1 (`nv2a-ack` + Vulkan prep/decode): **`13.47–15.44 ms`** (`~928–1182 draws/f`, ThinLTO on `xbox_kernel`/`xbox_d3d8`/`xbox_nv2a` + `s_sb_valid` RT-overlap fastpath + `nv2a_pb_exec_batch` + `VS_C_BYTES` diet + SSE4.1 `nv2a_idx_range` + zero-copy `s_hle_idx_ring` P2L offload to Core 2/3).
+  - Frame rate: **`~28–32 FPS` in races**, **`~40 FPS` in pause** (`25.07 ms` at `1182 draws/f`), **`60 FPS` in menus**.
+  - Core layout: Core 0 `guest-main`, Core 1 `nv2a-ack`, Core 2/3 `vk-worker-0/1` (secondary CBs), Core 4 `apu_ps4`, Core 5 `mcpx-apu`.
+
+### Prerequisites
+- [OpenOrbis PS4 Toolchain](https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain) (`OO_PS4_TOOLCHAIN`, default `/opt/OpenOrbis-PS4-Toolchain`)
+- `ps4-kit` + Mesa 26.0.8 RADV sysroot (`PS4_KIT_DIR`, `PS4_SYSROOT`, default `~/ps4kit-build/sysroot`)
+- LLVM/Clang with `/opt/homebrew/bin/ld.lld` (used for `-flto=thin` linking of `xbox_kernel`, `xbox_d3d8`, `xbox_nv2a`)
+- `cmake`, `ninja`, and companion [`xboxrecomp-ps4`](https://github.com/SoftwareRat/xboxrecomp-ps4) checked out alongside this repo (`../xboxrecomp`)
+- Optional: `resvg` / `resvg_py` for SVG→PNG icon conversion
+
+### Build PS4 PKG
+```bash
+git clone https://github.com/SoftwareRat/takedawn-ps4.git takedawn
+git clone https://github.com/SoftwareRat/xboxrecomp-ps4.git xboxrecomp
+cd takedawn
+# Build NTSC-U (default), PAL, or PAL-ENSV
+./tools/ps4/build-ps4.sh
+```
+Output package: `dist/ps4/IV0000-TDWN00003_00-TAKEDAWNBO3PS400.pkg`
+
+### Required Game Data (Not Included)
+Copy your legally obtained original Xbox *Burnout 3: Takedown* files onto the PS4 at:
+```text
+/data/takedawn/Burnout 3 Takedown/default.xbe
+/data/takedawn/Burnout 3 Takedown/<extracted disc assets>
+```
+Boot logs are written to `/data/takedawn/ps4_boot.log`.
+
+### Known Limits & Architecture Note
+- **Do not re-attempt a pushbuffer snapshot queue (`PBQ`):** We tested a 2-slot pushbuffer snapshot ring (both at boot and post-boot gated at `flip > 100`). Although `nv2a_pb_scan_snap()` completes cleanly, the game deadlocks shortly after activation because Burnout 3's D3D8 `sub_00351BD0` (`0x100410` bit 16 / `NV2A_KICK_BIT`) and `MakeSpace` (`0x40110` / `0x40100` notify interrupt) contract expects synchronous progress between `guest-main` and the pushbuffer walker.
+- **Path to locked 60 FPS:** Core 1 is already `< 16.67 ms` in typical race scenes (`13.47–15.44 ms`), but Core 0 (`~16–17 ms` eigenanteil) and Core 1 run **serially** (`wall = busy + idle ≈ 34 ms`) because of `sub_00351BD0` (`~15–19 ms/f`). True 60 FPS requires decoupling via a **high-level draw queue starting at `d3d8_hle.c`** (instead of snapshotting the NV2A pushbuffer).
+- **Local generated code:** `src/game/recomp/gen/` is gitignored; it contains no copyrighted game files in this repo.
+
+---
+
 TL;DR
 
 - This is a port, not a remaster. It runs the original 2004 game with its
