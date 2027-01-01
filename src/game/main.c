@@ -130,6 +130,9 @@ extern RECOMP_TLS uint32_t g_ebx, g_esi, g_edi, g_ebp;
 extern ptrdiff_t g_xbox_mem_offset;
 
 extern void xbe_entry_point(void);
+#if defined(__ORBIS__) || defined(PS4)
+extern void ps4_log(const char *fmt, ...);
+#endif
 int recomp_dispatch_init(void);
 
 #if defined(_WIN32)
@@ -1992,9 +1995,18 @@ static int host_main(void)
     host_install_crash_handler();
 #endif
 
-    if (!recomp_dispatch_init())
+    if (!recomp_dispatch_init()) {
+#if defined(__ORBIS__) || defined(PS4)
+        ps4_log("[BOOT] flat dispatch FAILED; indirect calls use binary search!\n");
+#endif
         XR_ERROR( "[BOOT] flat dispatch unavailable; "
                         "indirect calls will use the binary search\n");
+    }
+#if defined(__ORBIS__) || defined(PS4)
+    else {
+        ps4_log("[BOOT] flat dispatch OK\n");
+    }
+#endif
 
     printf("=== Burnout 3: Takedown (Xbox) - Static Recompilation ===\n");
 

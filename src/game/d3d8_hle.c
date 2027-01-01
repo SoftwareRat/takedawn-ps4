@@ -33,6 +33,7 @@ D3D8HleStats g_d3d8_hle_stats;
 
 static uint64_t s_total_calls;
 static uint64_t s_last_report;
+static uint64_t s_iv_rej[3];
 static int      s_snap_logged;
 
 static inline uint32_t hle_rd32(uint32_t va)
@@ -124,12 +125,18 @@ void d3d8_hle_on_draw_iv_bypass(void)
     g_d3d8_hle_stats.bypassed_draws++;
 }
 
+void d3d8_hle_on_draw_iv_reject(int reason)
+{
+    if (reason >= 0 && reason < 3)
+        s_iv_rej[reason]++;
+}
+
 void d3d8_hle_maybe_report(void)
 {
-    if (s_total_calls - s_last_report < 500000ULL)
+    if (s_total_calls - s_last_report < 100000ULL)
         return;
     s_last_report = s_total_calls;
-    HLE_LOG("[D3D8-HLE] calls=%llu (vup=%llu v=%llu iv=%llu iup=%llu end=%llu) verts=%llu bypass=%llu\n",
+    HLE_LOG("[D3D8-HLE] calls=%llu (vup=%llu v=%llu iv=%llu iup=%llu end=%llu) verts=%llu bypass=%llu rej(cnt=%llu va=%llu snap=%llu)\n",
             (unsigned long long)s_total_calls,
             (unsigned long long)g_d3d8_hle_stats.draw_vertices_up,
             (unsigned long long)g_d3d8_hle_stats.draw_vertices,
@@ -137,7 +144,10 @@ void d3d8_hle_maybe_report(void)
             (unsigned long long)g_d3d8_hle_stats.draw_indexed_up,
             (unsigned long long)g_d3d8_hle_stats.draw_end,
             (unsigned long long)g_d3d8_hle_stats.total_verts,
-            (unsigned long long)g_d3d8_hle_stats.bypassed_draws);
+            (unsigned long long)g_d3d8_hle_stats.bypassed_draws,
+            (unsigned long long)s_iv_rej[0],
+            (unsigned long long)s_iv_rej[1],
+            (unsigned long long)s_iv_rej[2]);
     if (!s_snap_logged) {
         D3D8HleDeviceSnap sn;
         if (d3d8_hle_read_device(&sn)) {
